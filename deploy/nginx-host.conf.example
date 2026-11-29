@@ -1,0 +1,41 @@
+# Reference config for the HOST nginx (the one already serving your other sites).
+# Copy to /etc/nginx/sites-available/contract-ai, adjust server_name / certificates,
+# symlink into sites-enabled, then: nginx -t && systemctl reload nginx
+#
+# The app container listens on 127.0.0.1:${APP_PORT} (default 8080), see docker-compose.yml.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name contracts.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name contracts.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/contracts.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/contracts.example.com/privkey.pem;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # Contract uploads (keep >= MAX_UPLOAD_MB in .env)
+    client_max_body_size 30m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Required: AI answers are streamed (server-sent events) and reviews can run for minutes
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 900s;
+        proxy_send_timeout 900s;
+    }
+}
